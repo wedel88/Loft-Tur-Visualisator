@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LOFT TÜREN Visualisator</title>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.155.0/build/three.module.js",
+                "OrbitControls": "https://unpkg.com/three@0.155.0/examples/jsm/controls/OrbitControls.js",
+                "RGBELoader": "https://unpkg.com/three@0.155.0/examples/jsm/loaders/RGBELoader.js",
+                "dat.gui": "https://cdn.jsdelivr.net/npm/dat.gui@0.7.9/build/dat.gui.module.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <script type="module">
+// Importiere Three.js und dat.GUI
+import * as THREE from 'three';
+import { GUI } from 'dat.gui';
+import { OrbitControls } from 'OrbitControls';
+
+// Szene, Kamera und Renderer erstellen
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xd3d3d3); // Hintergrund auf hellgrau setzen
+
+const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.1, 2000);
+camera.position.set(0, 500, 1000);
+camera.lookAt(0, 250, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputEncoding = THREE.sRGBEncoding; 
+document.body.appendChild(renderer.domElement);
+
+// Kamera-Steuerung hinzufügen
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+// Beleuchtung
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x222222, 1);
+scene.add(hemiLight);
+
+const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+dirLight.position.set(
+  Math.cos(THREE.MathUtils.degToRad(70)) * 150,
+  100,
+  Math.sin(THREE.MathUtils.degToRad(70)) * 150
+);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+// Wiederverwendbare Basismaterialien
+const glassMaterial = new THREE.MeshStandardMaterial({ 
+  color: 0xffffff, 
+  transmission: 1, 
+  opacity: 1, 
+  transparent: true, 
+  roughness: 0, 
+  metalness: 0, 
+  ior: 1.45, 
+  thickness: 1.5, 
+  reflectivity: 0.1 
+});
+
+function getFrameMaterial(colorHex) {
+  return new THREE.MeshStandardMaterial({ 
+    color: colorHex,
+    metalness: 0.3, 
+    roughness: 0.2, 
+    clearcoat: 0.3, 
+    reflectivity: 0.6
+  });
+}
+
+// Funktion zum Erstellen eines LOFT French Elements
+function createLoftFrenchElement(width, height, depth, position, material) {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(position.x, position.y, position.z);
+  return mesh;
+}
+
+// Aktuell hinzugefügtes Element (zum Entfernen bei Wechsel)
+let currentElement = null;
+
+function removeCurrentElement() {
+  if (currentElement) {
+    scene.remove(currentElement);
+    currentElement = null;
+  }
+}
+
+function createDoorWithGlassAndFrame(group, width, height, rows, cols, glassMat, sprosseMat) {
+  const mainFrameThickness = 2;   
+  const frameDepth = 4;          
+  const innerFrameThickness = 1.5; 
+
+  // Hauptrahmen (umlaufend)
+  const outerTop = new THREE.Mesh(new THREE.BoxGeometry(width, mainFrameThickness, frameDepth), sprosseMat);
+  outerTop.position.set(0, height / 2 - mainFrameThickness / 2, 0);
+  group.add(outerTop);
+
+  const outerBottom = new THREE.Mesh(new THREE.BoxGeometry(width, mainFrameThickness, frameDepth), sprosseMat);
+  outerBottom.position.set(0, -height / 2 + mainFrameThickness / 2, 0);
+  group.add(outerBottom);
+
+  const outerLeft = new THREE.Mesh(new THREE.BoxGeometry(mainFrameThickness, height - 2 * mainFrameThickness, frameDepth), sprosseMat);
+  outerLeft.position.set(-width / 2 + mainFrameThickness / 2, 0, 0);
+  group.add(outerLeft);
+
+  const outerRight = new THREE.Mesh(new THREE.BoxGeometry(mainFrameThickness, height - 2 * mainFrameThickness, frameDepth), sprosseMat);
+  outerRight.position.set(width / 2 - mainFrameThickness / 2, 0, 0);
+  group.add(outerRight);
+
+  const gap = 1.6; // mm
+  const innerWidth = width - 2 * mainFrameThickness - gap;
+  const innerHeight = height - 2 * mainFrameThickness - gap;
+
+  const innerTop = new THREE.Mesh(new THREE.BoxGeometry(innerWidth, innerFrameThickness, frameDepth), sprosseMat);
+  innerTop.position.set(0.75, (innerHeight / 2), 0);
+  group.add(innerTop);
+
+  const innerBottom = new THREE.Mesh(new THREE.BoxGeometry(innerWidth, innerFrameThickness, frameDepth), sprosseMat);
+  innerBottom.position.set(-0.75, -(innerHeight / 2), 0);
+  group.add(innerBottom);
+
+  const innerLeft = new THREE.Mesh(new THREE.BoxGeometry(innerFrameThickness, innerHeight, frameDepth), sprosseMat);
+  innerLeft.position.set(-(innerWidth / 2), 0.75, 0);
+  group.add(innerLeft);
+
+  const innerRight = new THREE.Mesh(new THREE.BoxGeometry(innerFrameThickness, innerHeight, frameDepth), sprosseMat);
+  innerRight.position.set((innerWidth / 2), -0.75, 0);
+  group.add(innerRight);
+
+  // Glasfläche
+  const glassWidth = innerWidth;
+  const glassHeight = innerHeight;
+  const glassDepth = 0.7;
+  const glassMesh = new THREE.Mesh(new THREE.BoxGeometry(glassWidth, glassHeight, glassDepth), glassMat);
+  group.add(glassMesh);
+
+  // Sprossen
+  const sprossenWidth = 1.5;
+  for (let i = 1; i < rows; i++) {
+    const y = -glassHeight / 2 + (i * glassHeight) / rows;
+    const hSprosse = new THREE.Mesh(new THREE.BoxGeometry(glassWidth, sprossenWidth, frameDepth), sprosseMat);
+    hSprosse.position.set(0, y, 0);
+    group.add(hSprosse);
+  }
+
+  for (let j = 1; j < cols; j++) {
+    const x = -glassWidth / 2 + (j * glassWidth) / cols;
+    const vSprosse = new THREE.Mesh(new THREE.BoxGeometry(sprossenWidth, glassHeight, frameDepth), sprosseMat);
+    vSprosse.position.set(x, 0, 0);
+    group.add(vSprosse);
+  }
+}
+
+// Drehtür
+function addSwingDoor(opts) {
+  removeCurrentElement();
+
+  const zargeThickness = opts.zargeType === 'standard' ? 5 : 2;
+  const frameMat = getFrameMaterial(opts.elementColor);
+
+  const zargeWidth = opts.Elementbreite - zargeThickness * 2;
+  const zargeHeight = opts.Elementhöhe - zargeThickness;
+  const zargeDepth = 5;
+
+  const topZarge = createLoftFrenchElement(zargeWidth, zargeThickness, zargeDepth, {
+    x: 0,
+    y: opts.Elementhöhe - zargeThickness / 2,
+    z: 0,
+  }, frameMat);
+
+  const sideZargeHeight = zargeHeight + zargeThickness;
+  const leftZarge = createLoftFrenchElement(zargeThickness, sideZargeHeight, zargeDepth, {
+    x: -zargeWidth / 2 - zargeThickness / 2,
+    y: sideZargeHeight / 2,
+    z: 0,
+  }, frameMat);
+
+  const rightZarge = createLoftFrenchElement(zargeThickness, sideZargeHeight, zargeDepth, {
+    x: zargeWidth / 2 + zargeThickness / 2,
+    y: sideZargeHeight / 2,
+    z: 0,
+  }, frameMat);
+
+  const isDouble = opts.doorType === 'double';
+  const doorWidth = (zargeWidth - 0.4) / (isDouble ? 2 : 1);
+  const doorHeight = zargeHeight - 1;
+
+  const doorGroup = new THREE.Group();
+
+  if (isDouble) {
+    const doorLeft = new THREE.Group();
+    createDoorWithGlassAndFrame(doorLeft, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    doorLeft.position.set(-doorWidth / 2 - 0.1, doorHeight / 2 + 1, 0);
+    doorGroup.add(doorLeft);
+
+    const doorRight = new THREE.Group();
+    createDoorWithGlassAndFrame(doorRight, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    doorRight.position.set(doorWidth / 2 + 0.1, doorHeight / 2 + 1, 0);
+    doorGroup.add(doorRight);
+  } else {
+    const doorSingle = new THREE.Group();
+    createDoorWithGlassAndFrame(doorSingle, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    doorSingle.position.set(0, doorHeight / 2 + 1, 0);
+    doorGroup.add(doorSingle);
+  }
+
+  currentElement = new THREE.Group();
+  currentElement.add(topZarge, leftZarge, rightZarge, doorGroup);
+  scene.add(currentElement);
+}
+
+// Schiebetür
+function addSlidingDoor(opts) {
+  removeCurrentElement();
+
+  const isDouble = opts.doorType === 'double';
+  const doorWidth = (opts.Elementbreite + 6) / (isDouble ? 2 : 1);
+  const doorHeight = opts.Elementhöhe - 1;
+  const frameMat = getFrameMaterial(opts.elementColor);
+
+  const slidingDoorGroup = new THREE.Group();
+
+  if (isDouble) {
+    const leftDoor = new THREE.Group();
+    createDoorWithGlassAndFrame(leftDoor, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    leftDoor.position.set(-doorWidth / 2, doorHeight / 2 + 1, 4.5);
+    slidingDoorGroup.add(leftDoor);
+
+    const rightDoor = new THREE.Group();
+    createDoorWithGlassAndFrame(rightDoor, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    rightDoor.position.set(doorWidth / 2, doorHeight / 2 + 1, 4.5);
+    slidingDoorGroup.add(rightDoor);
+  } else {
+    const singleDoor = new THREE.Group();
+    createDoorWithGlassAndFrame(singleDoor, doorWidth, doorHeight, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+    singleDoor.position.set(0, doorHeight / 2 + 1, 4.5);
+    slidingDoorGroup.add(singleDoor);
+  }
+
+  const coverWidth = (opts.Elementbreite + opts.Seitenteillinksbreite + opts.Seitenteilrechtsbreite);
+  const coverHeight = 8;
+  const coverDepth = 9;
+  
+  const offsetX = (opts.Seitenteillinksbreite - opts.Seitenteilrechtsbreite) / -2;
+  const cover = createLoftFrenchElement(coverWidth, coverHeight, coverDepth, {
+    x: offsetX,
+    y: opts.Elementhöhe + 4,
+    z: 2.5,
+  }, frameMat);
+
+  slidingDoorGroup.add(cover);
+
+  currentElement = slidingDoorGroup;
+  scene.add(currentElement);
+}
+
+// Trennwand
+function addTrennwand(opts) {
+  removeCurrentElement();
+
+  const frameMat = getFrameMaterial(opts.elementColor);
+  const Trennwand = new THREE.Group();
+  createDoorWithGlassAndFrame(Trennwand, opts.Elementbreite, opts.Elementhöhe, opts.sprossenRows, opts.sprossenCols, glassMaterial, frameMat);
+  Trennwand.position.set(0, opts.Elementhöhe / 2, 0);
+
+  currentElement = Trennwand;
+  scene.add(currentElement);
+}
+
+// Seitenteile und Oberlicht
+let SeitenteillinksMesh = null;
+let SeitenteilrechtsMesh = null;
+let OberlichtMesh = null;
+
+function updateSeitenteillinks() {
+  if (SeitenteillinksMesh) {
+    scene.remove(SeitenteillinksMesh);
+    SeitenteillinksMesh = null;
+  }
+
+  if (options.Seitenteillinks === 'ja') {
+    const width = options.Seitenteillinksbreite;
+    const height = options.Elementhöhe;
+    const frameMat = getFrameMaterial(options.elementColor);
+
+    const seitenteil = new THREE.Group();
+    createDoorWithGlassAndFrame(seitenteil, width, height, options.sprossenRows, options.SSeitenteilL, glassMaterial, frameMat);
+    
+    // Links vom Hauptelement positionieren
+    seitenteil.position.set(-(options.Elementbreite / 2 + width / 2), height / 2, 0);
+
+    scene.add(seitenteil);
+    SeitenteillinksMesh = seitenteil;
+  }
+}
+
+function updateSeitenteilrechts() {
+  if (SeitenteilrechtsMesh) {
+    scene.remove(SeitenteilrechtsMesh);
+    SeitenteilrechtsMesh = null;
+  }
+
+  if (options.Seitenteilrechts === 'ja') {
+    const width = options.Seitenteilrechtsbreite;
+    const height = options.Elementhöhe;
+    const frameMat = getFrameMaterial(options.elementColor);
+
+    const seitenteil = new THREE.Group();
+    createDoorWithGlassAndFrame(seitenteil, width, height, options.sprossenRows, options.SSeitenteilR, glassMaterial, frameMat);
+    
+    // Rechts vom Hauptelement positionieren
+    seitenteil.position.set(options.Elementbreite / 2 + width / 2, height / 2, 0);
+
+    scene.add(seitenteil);
+    SeitenteilrechtsMesh = seitenteil;
+  }
+}
+
+function updateOberlicht() {
+  if (OberlichtMesh) {
+    scene.remove(OberlichtMesh);
+    OberlichtMesh = null;
+  }
+
+  if (options.Oberlicht === 'ja') {
+    const width = options.Elementbreite + options.Seitenteillinksbreite + options.Seitenteilrechtsbreite;
+    const height = options.Oberlichthöhe;
+    const frameMat = getFrameMaterial(options.elementColor);
+
+    const oberlicht = new THREE.Group();
+    createDoorWithGlassAndFrame(oberlicht, width, height, options.SOberlichtV, options.SOberlichtH, glassMaterial, frameMat);
+
+    const offsetX = (options.Seitenteillinksbreite - options.Seitenteilrechtsbreite) / -2;
+    oberlicht.position.set(offsetX, options.Elementhöhe + height / 2, 0);
+
+    scene.add(oberlicht);
+    OberlichtMesh = oberlicht;
+  }
+}
+
+// GUI-Konfiguration
+const gui = new GUI();
+const options = {
+  elementColor: '#187b91',
+  Elementbreite: 100,
+  Elementhöhe: 210,
+  elementType: 'none',
+  zargeType: 'standard',
+  sprossenRows: 2,
+  sprossenCols: 2,
+  doorType: 'single',
+  Seitenteillinks: 'nein',
+  Seitenteillinksbreite: 50,
+  Seitenteilrechts: 'nein',
+  Seitenteilrechtsbreite: 50,
+  Oberlicht: 'nein',
+  Oberlichthöhe: 50,
+  SSeitenteilL: 0,
+  SSeitenteilR: 0,
+  SOberlichtH: 0,
+  SOberlichtV: 0,
+};
+
+// Add controls
+const ElementbreiteControl = gui.add(options, 'Elementbreite', 50, 300).onChange((value) => {
+  if (options.doorType === 'double') {
+    if (value < 100) {
+      options.Elementbreite = 100;
+      ElementbreiteControl.setValue(100);
+    } else if (value > 300) {
+      options.Elementbreite = 300;
+      ElementbreiteControl.setValue(300);
+    }
+  } else {
+    if (value > 150) {
+      options.Elementbreite = 150;
+      ElementbreiteControl.setValue(150);
+    }
+  }
+  updateElement();
+  updateSeitenteillinks();
+  updateSeitenteilrechts();
+  updateOberlicht();
+});
+
+const ElementhöheControl = gui.add(options, 'Elementhöhe', 50, 300).onChange((value) => {
+  if (options.elementType === 'Trennwand') {
+    if (value < 50) {
+      options.Elementhöhe = 50;
+      ElementhöheControl.setValue(50);
+    }
+  } else if (options.elementType === 'Drehtür' || options.elementType === 'Schiebetür') {
+    if (value < 190) {
+      options.Elementhöhe = 190;
+      ElementhöheControl.setValue(190);
+    }
+  }
+
+  updateElement();
+  updateSeitenteillinks();
+  updateSeitenteilrechts();
+  updateOberlicht();
+});
+
+gui.addColor(options, 'elementColor').onChange((value) => {
+  options.elementColor = value;
+  updateElement();
+  updateSeitenteillinks();
+  updateSeitenteilrechts();
+  updateOberlicht();
+});
+
+gui.add(options, 'sprossenRows', 0, 5, 1).onChange(() => {
+  updateElement();
+  updateSeitenteillinks();
+  updateSeitenteilrechts();
+  updateOberlicht();
+});
+
+gui.add(options, 'sprossenCols', 0, 5, 1).onChange(() => {
+  updateElement();
+  updateSeitenteillinks();
+  updateSeitenteilrechts();
+  updateOberlicht();
+});
+
+gui.add(options, 'elementType', ['none', 'Drehtür', 'Schiebetür', 'Trennwand']).onChange((value) => {
+  options.elementType = value;
+  updateElement();
+  toggleZargeControl(value);
+  toggleDoorTypeControl(value);
+});
+
+// Seitenteil Links
+gui.add(options, 'Seitenteillinks', ['nein', 'ja']).onChange((value) => {
+  options.Seitenteillinks = value;
+  updateSeitenteillinks();
+  updateOberlicht();
+  updateElement();
+  toggleSeitenteillinksbreiteControl(value);
+});
+
+let SeitenteillinksbreiteControl = null;
+let SSeitenteilLControl = null;
+
+function toggleSeitenteillinksbreiteControl(value) {
+  if (value === 'ja') {
+    if (!SeitenteillinksbreiteControl) {
+      SeitenteillinksbreiteControl = gui.add(options, 'Seitenteillinksbreite', 20, 110).name('Breite-Links').onChange(() => {
+        updateSeitenteillinks(); 
+        updateOberlicht();
+        updateElement();
+      });
+    }
+    if (!SSeitenteilLControl) {
+      SSeitenteilLControl = gui.add(options, 'SSeitenteilL', 0, 4).step(1).name('Sprossen-Links').onChange(updateSeitenteillinks);
+    }
+  } else {
+    if (SeitenteillinksbreiteControl) { gui.remove(SeitenteillinksbreiteControl); SeitenteillinksbreiteControl = null; }
+    if (SSeitenteilLControl) { gui.remove(SSeitenteilLControl); SSeitenteilLControl = null; }
+  }
+}
+
+// Seitenteil Rechts
+gui.add(options, 'Seitenteilrechts', ['nein', 'ja']).onChange((value) => {
+  options.Seitenteilrechts = value;
+  updateSeitenteilrechts();
+  updateOberlicht();
+  updateElement();
+  toggleSeitenteilrechtsbreiteControl(value);
+});
+
+let SeitenteilrechtsbreiteControl = null;
+let SSeitenteilRControl = null;
+
+function toggleSeitenteilrechtsbreiteControl(value) {
+  if (value === 'ja') {
+    if (!SeitenteilrechtsbreiteControl) {
+      SeitenteilrechtsbreiteControl = gui.add(options, 'Seitenteilrechtsbreite', 20, 110).name('Breite-Rechts').onChange(() => {
+        updateSeitenteilrechts(); 
+        updateOberlicht();
+        updateElement();
+      });
+    }
+    if (!SSeitenteilRControl) {
+      SSeitenteilRControl = gui.add(options, 'SSeitenteilR', 0, 4).step(1).name('Sprossen-Rechts').onChange(updateSeitenteilrechts);
+    }
+  } else {
+    if (SeitenteilrechtsbreiteControl) { gui.remove(SeitenteilrechtsbreiteControl); SeitenteilrechtsbreiteControl = null; }
+    if (SSeitenteilRControl) { gui.remove(SSeitenteilRControl); SSeitenteilRControl = null; }
+  }
+}
+
+// Oberlicht
+gui.add(options, 'Oberlicht', ['nein', 'ja']).onChange((value) => {
+  options.Oberlicht = value;
+  updateOberlicht();
+  updateElement();
+  toggleOberlichthöheControl(value);
+});
+
+let OberlichthöheControl = null;
+let SOberlichtHControl = null;
+
+function toggleOberlichthöheControl(value) {
+  if (value === 'ja') {
+    if (!OberlichthöheControl) {
+      OberlichthöheControl = gui.add(options, 'Oberlichthöhe', 20, 110).name('Oberlicht-Höhe').onChange(() => {
+        updateOberlicht(); 
+        updateElement();
+      });
+    }
+    if (!SOberlichtHControl) {
+      SOberlichtHControl = gui.add(options, 'SOberlichtH', 0, 10).step(1).name('SprossenOberlicht').onChange(updateOberlicht);
+    }
+  } else {
+    if (OberlichthöheControl) { gui.remove(OberlichthöheControl); OberlichthöheControl = null; }
+    if (SOberlichtHControl) { gui.remove(SOberlichtHControl); SOberlichtHControl = null; }
+  }
+}
+
+// Dynamische Zarge & Türtyp-Steuerung
+let zargeControl = null;
+function toggleZargeControl(elementType) {
+  if (elementType === 'Drehtür' && !zargeControl) {
+    zargeControl = gui.add(options, 'zargeType', ['standard', 'slim']).onChange(updateElement);
+  } else if (elementType !== 'Drehtür' && zargeControl) {
+    gui.remove(zargeControl);
+    zargeControl = null;
+  }
+}
+
+let doorTypeControl = null;
+function toggleDoorTypeControl(elementType) {
+  if (elementType === 'Trennwand') {
+    options.doorType = 'single';
+    if (doorTypeControl) {
+      gui.remove(doorTypeControl);
+      doorTypeControl = null;
+    }
+  } else if ((elementType === 'Drehtür' || elementType === 'Schiebetür') && !doorTypeControl) {
+    doorTypeControl = gui.add(options, 'doorType', ['single', 'double']).onChange(updateElement);
+  } else if (elementType !== 'Drehtür' && elementType !== 'Schiebetür' && doorTypeControl) {
+    gui.remove(doorTypeControl);
+    doorTypeControl = null;
+  }
+}
+
+function updateElement() {
+  if (options.elementType === 'none') {
+    removeCurrentElement();
+  } else if (options.elementType === 'Drehtür' || options.elementType === 'Schiebetür') {
+    if (options.doorType === 'double' && options.Elementbreite < 100) {
+      options.Elementbreite = 100;
+      ElementbreiteControl.setValue(100);
+    }
+    if (options.doorType === 'single' && options.Elementbreite > 150) {
+      options.Elementbreite = 150;
+      ElementbreiteControl.setValue(150);
+    }
+
+    if (options.elementType === 'Drehtür') {
+      addSwingDoor(options);
+    } else if (options.elementType === 'Schiebetür') {
+      addSlidingDoor(options);
+    }
+  } else if (options.elementType === 'Trennwand') {
+    addTrennwand(options);
+  }
+}
+
+// Fenstergröße automatisch anpassen
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Initialisierung
+toggleZargeControl(options.elementType);
+toggleDoorTypeControl(options.elementType);
+
+// Animation-Schleife
+function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+    renderer.render(scene, camera);
+}
+
+animate();
+    </script>
+</body>
+</html>
